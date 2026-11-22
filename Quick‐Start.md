@@ -1,170 +1,71 @@
-# Quick Start Guide
+# Quick Start
 
-Get your first Wi-Fi network running in 5 minutes!
+## 1. Craft and place a router
 
-## Step 1: Craft a Router
+Craft the router using this pattern:
 
-The router is a craftable block. Recipe:
-- **9 Copper Ingots** arranged in a 3×3 square
+| Iron ingot | Nether quartz | Iron ingot |
+|---|---|---|
+| Redstone dust | Glass | Redstone dust |
+| Iron ingot | Iron ingot | Iron ingot |
 
-Place the router anywhere in your world.
+Place the router and attach a CC:Tweaked computer so it can access the router peripheral.
 
-## Step 2: Configure the Router
+## 2. Configure and run the bridge
 
-Attach a **Computer** (not a Turtle) directly to the side of the router and open a terminal:
+On the attached computer, start Lua and configure the LAN:
 
 ```lua
 local wifi = require("wifi")
-assert(wifi.configureWifi("MyNetwork", "password123"))
-print("Router configured!")
+assert(wifi.configureWifi("WorkshopNet", "change-me-123"))
 ```
 
-This sets the SSID to `MyNetwork` and password to `password123`. Change these to whatever you want.
+Replace the example password with a strong one. An empty password creates an open network. Changing credentials disconnects clients.
 
-## Step 3: Set Up a Bridge Computer
-
-A bridge computer must remain attached to the router to enable wireless connections and WAN links. It runs the `wifi.run()` function:
+Attach a CC:Tweaked modem to the same computer, then run:
 
 ```lua
-local wifi = require("wifi")
-print("Bridge starting...")
 wifi.run()
 ```
 
-This runs indefinitely. If the computer is rebooted or breaks, wireless clients will disconnect.
+Keep this program running. This same computer can configure and bridge the router; a separate configuration computer is not required. A wireless modem is needed on the bridge for wireless clients.
 
-**Important:** Use a **separate computer** for the bridge—don't use the same computer you used to configure the router.
+## 3. Connect a wireless client
 
-## Step 4: Connect a Wireless Client
-
-Place a **Computer with a Wireless Modem** anywhere within range (default: 60+ blocks, depending on CC:Tweaked modem range).
+Give another computer a wireless modem and run:
 
 ```lua
 local wifi = require("wifi")
-
--- List nearby routers
-local routers = wifi.listNearbyRouters()
-print("Found " .. #routers .. " router(s)")
-for i, router in ipairs(routers) do
-  print("  " .. i .. ": SSID=" .. router.ssid)
-end
-
--- Connect to the network
-local connected, reason = wifi.connect("MyNetwork", "password123")
-if not connected then
-  error("Connection failed: " .. reason)
-end
-
-print("Connected! IP: " .. wifi.getIP())
+local ok, warning = wifi.connect("WorkshopNet", "change-me-123")
+assert(ok, warning)
+if warning then print(warning) end
+print("LAN IP:", wifi.getIP())
+print(textutils.serialize(wifi.getStatus()))
 ```
 
-## Step 5: Register a Domain (Optional)
+Discovery can be inspected with `wifi.listNearbyRouters()`. Air discovery uses bridge beacons and CC:Tweaked modem/rednet reach; it does not use GPS or the `wirelessRange` scan setting.
 
-Domains let you send messages by name instead of IP. Register one on your client:
+## 4. Reserve a domain
+
+On a connected client:
 
 ```lua
-local wifi = require("wifi")
-local ok, reason = wifi.registerDomain("storage")
-if ok then
-  print("Domain 'storage' registered!")
-else
-  error("Failed to register domain: " .. reason)
-end
+local ok, warning = wifi.registerDomain("storage.example")
+assert(ok, warning)
+if warning then print(warning) end
+local token, reason = wifi.exportDomainToken("storage.example")
+assert(token, reason)
+-- Store the token privately and separately as a backup.
 ```
 
-## Step 6: Send a Message
+The token is saved automatically on the computer. Anyone with it can claim or release the reservation, so protect backups. If every copy is lost, the reservation cannot be reclaimed or released through the API. See [Security](Security) for recovery and limitations.
 
-From another connected computer, send a message to your domain:
+## 5. Optional: link routers
+
+On an attached computer at each router, configure the same strong, randomly generated secret:
 
 ```lua
-local wifi = require("wifi")
-local ok, reason = wifi.send("storage", { message = "Hello!" })
-if ok then
-  print("Message sent!")
-else
-  print("Failed: " .. reason)
-end
+assert(wifi.configureWan("replace-with-a-long-random-secret"))
 ```
 
-## Step 7: Receive a Message
-
-On the first computer, listen for incoming messages:
-
-```lua
-local wifi = require("wifi")
-
-local packet, reason = wifi.receive(5)  -- Wait up to 5 seconds
-if packet then
-  print("Got message:", packet.message)
-  print("From:", packet.from)
-else
-  print("No message: " .. (reason or "timeout"))
-end
-```
-
-## Common Tasks
-
-### Check Your Network Status
-```lua
-local wifi = require("wifi")
-local status = wifi.getStatus()
-print("IP: " .. status.ip)
-print("SSID: " .. status.ssid)
-print("Connected: " .. tostring(status.connected))
-```
-
-### List All Known Domains
-```lua
-local wifi = require("wifi")
-local records = wifi.getDomainRecords()
-for domain, ip in pairs(records) do
-  print(domain .. " -> " .. ip)
-end
-```
-
-### Change Router Credentials
-Attach a computer to the router (breaking the bridge connection temporarily):
-
-```lua
-local wifi = require("wifi")
-assert(wifi.configureWifi("NewSSID", "newpassword"))
-```
-
-**Note:** This disconnects all LAN clients. They must reconnect with the new password.
-
-### Disconnect from the Network
-```lua
-local wifi = require("wifi")
-wifi.disconnect()
-```
-
-## Troubleshooting
-
-### "wifi module not found"
-- Make sure CC:Tweaked is installed
-- Make sure the computer has a wireless modem
-- Restart the game and try again
-
-### "Cannot connect to router"
-- Check the SSID and password are correct
-- Verify the bridge computer is still attached to the router
-- Check if you're within range (default: 60+ blocks)
-- Look at the bridge computer terminal—there may be an error message
-
-### "Domain already registered"
-- Domain names must be unique across all linked routers
-- Choose a different domain name, or link fewer routers together
-
-### No nearby routers found
-- Make sure the router has a bridge computer attached
-- Check the router's discovery range in the [Configuration](Configuration)
-- Restart the bridge computer (`wifi.run()`)
-
-## Next Steps
-
-- Read the [API Reference](API-Reference) for all available functions
-- Check the [Examples](Examples) page for more complex use cases
-- Configure server settings in [Configuration](Configuration)
-- Learn about [Security](Security) and encryption
-
-Happy networking! 🚀
+Use your own secret of 16-128 characters. Run `wifi.run()` with a modem attached on each bridge. Their LAN credentials may differ. Bridges must be direct rednet peers; linking does not provide automatic multi-hop routing. See [Examples](Examples) for messaging.
