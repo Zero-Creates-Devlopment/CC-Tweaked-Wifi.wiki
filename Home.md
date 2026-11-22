@@ -5,7 +5,6 @@ Welcome to the **Wi-Fi Router** wiki! This is a NeoForge mod for Minecraft 26.3 
 ## 📚 Table of Contents
 
 - [Home](Home) (this page)
-- [Installation](Installation)
 - [Quick Start Guide](Quick-Start)
 - [API Reference](API-Reference)
 - [Configuration](Configuration)
