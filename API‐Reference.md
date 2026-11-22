@@ -1,361 +1,109 @@
-# API Reference
-
-Complete documentation of the `wifi` Lua module.
-
-## Loading the Module
+# `wifi` API reference
 
 ```lua
 local wifi = require("wifi")
 ```
 
-## Configuration Functions
+The module is available in CC:Tweaked's ROM. Functions taking `routerName` accept an optional peripheral name; otherwise the module finds an attached router or, where supported, uses the active wireless connection. Configuration, client listing, static IP assignment, network configuration, and the bridge require an attached router.
 
-### `configureWifi(ssid, password)`
+## Connections and discovery
 
-Configure the router's SSID and password. Must be called from a computer attached to the router.
+### `wifi.connect(ssid, password [, routerName])`
 
-**Parameters:**
-- `ssid` (string): Network name (1-32 characters)
-- `password` (string): Network password (1-32 characters)
+Connects to an attached router or discovers a router over the air. Air connections require a wireless modem and a running router bridge. SSIDs are 1-32 characters; passwords are empty or 8-63 characters.
 
-**Returns:**
-- `success` (boolean): `true` if configuration succeeded
-- `reason` (string, optional): Error message if failed
+Returns `true` on connection, optionally with a warning as the second return value if saved domain restoration failed. Returns `false, reason` on failure.
 
-**Example:**
-```lua
-local ok, err = wifi.configureWifi("Workshop", "secure-pass")
-if not ok then
-  print("Config failed: " .. err)
-end
-```
+### `wifi.disconnect([routerName])`
 
----
+Disconnects the computer. Returns a boolean and may return an error reason.
 
-## Connection Functions
-
-### `listNearbyRouters()`
+### `wifi.listNearbyRouters([routerName [, duration]])`
 
-Discover routers within range that have a bridge computer attached.
+Returns an array of router records or `nil, reason`. Records contain `ssid`, `wanIP`, `security` (`"open"` or `"password"`), `x`, `y`, `z`, and `connectedClients`.
 
-**Returns:**
-- `routers` (table): Array of router info tables
+With an attached router, scans loaded chunks within `wirelessRange` and includes `distance`. Without one, listens for bridge beacons over a wireless modem and includes the bridge's `computerID`, but not distance. Air discovery defaults to 3.5 seconds; an explicit duration must be greater than 0 and at most 60 seconds. To specify only a duration, use `wifi.listNearbyRouters(nil, 5)`.
 
-**Router Info Table:**
-```lua
-{
-  ssid = "NetworkName",
-  signal = 90,           -- Signal strength (0-100)
-  clients = 5,           -- Connected clients
-  wanPeers = 2           -- Connected WAN peers
-}
-```
+### `wifi.getStatus([routerName])`
 
-**Example:**
-```lua
-local routers = wifi.listNearbyRouters()
-for i, router in ipairs(routers) do
-  print(i .. ": " .. router.ssid .. " (signal: " .. router.signal .. "%)")
-end
-```
+Returns a table with `connected`, `ssid`, `wanIP`, and `lanIP` when connected. A disconnected wireless client gets `{ connected = false }`; an attached but unconnected client has `lanIP = ""`. Attached-router status also includes `security`, `connectedClients`, `range`, and `maxClients`. Test `status.connected`, not the truthiness of the table.
 
----
+### `wifi.getIP([routerName])` and `wifi.getWanIP([routerName])`
 
-### `connect(ssid, password)`
+Return the current LAN and router WAN addresses. `getIP` returns `nil` for a disconnected wireless client and `""` for an attached but unconnected client. `getWanIP` returns `nil` without an attached router or active connection. A WAN address identifies a dimension and router coordinates, for example `minecraft:overworld.12.64.-30`.
 
-Connect to a nearby router.
+## Domains
 
-**Parameters:**
-- `ssid` (string): Network SSID
-- `password` (string): Network password
+Domains are normalized to lowercase. Names use DNS-like labels of letters, digits and hyphens, 1-63 characters per label and at most 253 characters in total. Each label must start and end with a letter or digit; underscores are not allowed.
 
-**Returns:**
-- `connected` (boolean): `true` if connection succeeded
-- `reason` (string, optional): Error message if failed
+### `wifi.registerDomain(name [, routerName])`
 
-**Failure Reasons:**
-- `"Router not found"` - No router with that SSID in range
-- `"Wrong password"` - Password mismatch
-- `"Router full"` - Maximum clients reached
-- `"Already connected"` - Already connected to this router
+Reserves and activates a name for the connected computer, returning `true` or `false, reason`. A successful registration can also return a warning if saving the active selection failed. The ownership token is saved locally, and the active domain is normally restored on reconnect. Each computer has one active domain per router; switching names leaves previous reservations offline.
 
-**Example:**
-```lua
-local ok, err = wifi.connect("Workshop", "secure-pass")
-assert(ok, "Connection failed: " .. err)
-```
+### `wifi.resolve(name [, routerName])`
 
----
+Returns the LAN IP of a unique online local or directly linked peer domain. Returns `""` when the name is offline, unavailable, or ambiguous; wireless lookup errors may return `nil, reason`. LAN IPs can repeat on different routers, so use the domain rather than the result as a remote send destination.
 
-### `disconnect()`
+### `wifi.getDomainRecords([routerName])`
 
-Disconnect from the current router.
+Returns an array of records `{ domain, lanIP, wanIP, online }`, or `nil, reason`. Offline records have `lanIP = ""` and `online = false`. Wireless lookups require a running bridge.
 
-**Returns:**
-- None
+### `wifi.exportDomainToken(name)`
 
-**Example:**
-```lua
-wifi.disconnect()
-print("Disconnected from network")
-```
+Returns the locally saved token, or `nil, reason`. Store it privately.
 
----
+### `wifi.importDomainToken(name, token)`
 
-## Network Information Functions
+Saves a token for recovery or transfer. Returns `true` or `false, reason`; it refuses to overwrite a different token. Connect to the original router and call `registerDomain` to activate it.
 
-### `getStatus()`
+### `wifi.releaseDomain(name [, routerName])`
 
-Get information about the current connection.
+Releases a reservation on the connected router using the saved token. Returns `true` or `false, reason`; the local token is not deleted.
 
-**Returns:**
-- `status` (table): Connection status table, or `nil` if not connected
+### `wifi.forgetDomainToken(name)`
 
-**Status Table:**
-```lua
-{
-  connected = true,
-  ssid = "Workshop",
-  ip = "192.168.1.5",
-  gateway = "192.168.1.1",
-  prefix = 24,
-  mac = "00:1a:2b:3c:4d:5e"
-}
-```
+Deletes the local token only; it does not release the reservation. Returns `true` or `false, reason`. If all copies are lost, the reservation cannot be reclaimed or released via the API.
 
-**Example:**
-```lua
-local status = wifi.getStatus()
-if status then
-  print("IP: " .. status.ip)
-  print("SSID: " .. status.ssid)
-else
-  print("Not connected")
-end
-```
+## Messaging
 
----
+### `wifi.send(recipient, message)`
 
-### `getIP()`
+Sends to a local LAN IP or a unique online domain, including one announced by a directly linked router. Returns a boolean and may return a reason. Self-sends are rejected.
 
-Get your current LAN IP address (shorthand for `getStatus().ip`).
+### `wifi.sendWAN(destination, lanIP, message [, routerName])`
 
-**Returns:**
-- `ip` (string): IP address (e.g., "192.168.1.5"), or `nil` if not connected
+Sends to a WAN address and its LAN IP, or to a domain using `wifi.sendWAN(domain, nil, message)`. The equivalent `wifi.send(destination, lanIP, message [, routerName])` form is also supported. WAN forwarding requires a running bridge and a direct peer route. An accepted WAN send is queued, not a delivery guarantee.
 
-**Example:**
-```lua
-print("Your IP is: " .. (wifi.getIP() or "not connected"))
-```
+Messages can be strings, numbers, booleans, or serializable non-cyclic tables. WAN payloads are limited to 64 KiB, 64 levels of nesting, and 65,536 table entries.
 
----
+### `wifi.receive([timeout [, routerName]])`
 
-### `getDomainRecords()`
+Returns the next queued packet, or `nil` on timeout; failures may also return a reason. Packet fields are `from` and `fromLan` (source LAN IP), `fromWan` (source router WAN address), `domain` (source domain or `""`), and `message`. There is no timestamp. Use both `fromWan` and `fromLan` to reply across routers.
 
-List all known domain-to-IP mappings.
+For attached routers, omitted or zero timeout polls immediately. For wireless clients, an omitted timeout waits, while zero currently returns immediately without polling. A positive timeout works for either connection. The inbox retains messages until read or displaced by newer messages when full.
 
-**Returns:**
-- `records` (table): Map of domain names to IP addresses
+## Attached-router operations
 
-**Example:**
-```lua
-local records = wifi.getDomainRecords()
-for domain, ip in pairs(records) do
-  print(domain .. " (" .. ip .. ")")
-end
-```
+### `wifi.getClients([routerName])`
 
----
+Returns an array of `{ computerId, ip, lanIP, domain, connectionType }` records, or `nil, reason`. `ip` and `lanIP` contain the same address; `connectionType` is `"wired"` or `"wireless"`.
 
-## Domain Functions
+### `wifi.setStaticIP(address [, routerName])`
 
-### `registerDomain(domain)`
+Assigns an unused address from `192.168.1.1` through `192.168.1.254` to the connected attached computer. Returns a boolean; wireless-only clients cannot use this operation.
 
-Register a domain name that other computers can use to send messages to this computer.
+### `wifi.getNetworkConfig([routerName])`
 
-**Parameters:**
-- `domain` (string): Domain name (1-32 characters, lowercase)
+Returns the five network settings described in [Configuration](Configuration), or `nil, reason`.
 
-**Returns:**
-- `success` (boolean): `true` if registration succeeded
-- `reason` (string, optional): Error message if failed
+### `wifi.configureWifi(ssid, password [, routerName])`
 
-**Example:**
-```lua
-local ok, err = wifi.registerDomain("storage.main")
-if ok then
-  print("Registered as 'storage.main'")
-else
-  print("Registration failed: " .. err)
-end
-```
+Sets LAN credentials. The SSID must be nonblank and at most 32 characters; the password must be empty or 8-63 characters. Changing credentials disconnects clients.
 
----
+### `wifi.configureWan(secret [, routerName])`
 
-### `unregisterDomain(domain)`
+Sets a shared WAN secret of 16-128 characters, or an empty string to disable WAN linking. Changing it clears peer routes and queued WAN packets.
 
-Unregister a previously registered domain.
+### `wifi.run([routerName])`
 
-**Parameters:**
-- `domain` (string): Domain name to unregister
-
-**Returns:**
-- `success` (boolean): `true` if unregistration succeeded
-
-**Example:**
-```lua
-wifi.unregisterDomain("storage.main")
-```
-
----
-
-## Messaging Functions
-
-### `send(target, message)`
-
-Send a message to another computer by domain name or IP address.
-
-**Parameters:**
-- `target` (string): Destination domain name or IP address
-- `message` (table): Message data (can contain any Lua tables, strings, numbers, booleans)
-
-**Returns:**
-- `sent` (boolean): `true` if message was sent
-- `reason` (string, optional): Error message if failed
-
-**Example:**
-```lua
-local ok, err = wifi.send("storage.main", {
-  command = "store",
-  item = "diamond",
-  quantity = 64
-})
-
-if not ok then
-  print("Send failed: " .. err)
-end
-```
-
----
-
-### `receive(timeout)`
-
-Wait for and receive an incoming message.
-
-**Parameters:**
-- `timeout` (number, optional): Maximum seconds to wait (default: infinity)
-
-**Returns:**
-- `packet` (table, optional): Received message, or `nil` if timeout
-- `reason` (string, optional): Timeout reason if no message
-
-**Packet Table:**
-```lua
-{
-  from = "source.domain",     -- Sender's domain or IP
-  message = { ... },          -- The sent message table
-  timestamp = 1234567890      -- Server time when sent
-}
-```
-
-**Example:**
-```lua
-local packet, reason = wifi.receive(5)  -- Wait 5 seconds
-if packet then
-  print("From: " .. packet.from)
-  print("Message: " .. textutils.serialize(packet.message))
-else
-  print("No message received: " .. (reason or "timeout"))
-end
-```
-
----
-
-### `hasMessage()`
-
-Check if there are any pending messages without waiting.
-
-**Returns:**
-- `has_message` (boolean): `true` if at least one message is waiting
-
-**Example:**
-```lua
-while wifi.hasMessage() do
-  local packet = wifi.receive(0)
-  print("Got message from: " .. packet.from)
-end
-```
-
----
-
-## Utility Functions
-
-### `run()`
-
-Start the bridge mode that accepts LAN clients and routes WAN traffic.
-
-**Returns:**
-- Never (runs indefinitely or until an error occurs)
-
-**Usage:**
-- Must be called on a computer directly attached to a router
-- Must have a CC:Tweaked wireless modem in inventory or attached
-- Blocks further code execution
-
-**Example:**
-```lua
--- Bridge computer script
-local wifi = require("wifi")
-print("Starting bridge...")
-wifi.run()
--- Code here never executes
-```
-
----
-
-## Common Patterns
-
-### Try connecting with fallback
-```lua
-local wifi = require("wifi")
-local routers = wifi.listNearbyRouters()
-
-for _, router in ipairs(routers) do
-  local ok = wifi.connect(router.ssid, "password")
-  if ok then
-    print("Connected to " .. router.ssid)
-    break
-  end
-end
-```
-
-### Persistent connection monitor
-```lua
-local wifi = require("wifi")
-
-while true do
-  local status = wifi.getStatus()
-  if not status then
-    print("Disconnected, reconnecting...")
-    wifi.connect("SSID", "password")
-  end
-  sleep(5)
-end
-```
-
-### Message handler loop
-```lua
-local wifi = require("wifi")
-
-while true do
-  local packet, reason = wifi.receive(1)
-  if packet then
-    local cmd = packet.message.command
-    if cmd == "ping" then
-      wifi.send(packet.from, { pong = true })
-    end
-  end
-end
-```
-
-For more examples, see [Examples & Tutorials](Examples).
+Runs the bridge loop on an attached computer with at least one wired or wireless modem. Only one computer can bridge a router at a time. Keep it running for wireless clients and WAN forwarding.
